@@ -18,11 +18,70 @@ const GARBLE_GLYPHS = ['#', '%', '▒', '/', '\\', '?', '_', '+'] as const;
 const GHOST_WORDS = ['BEHIND', 'LISTEN', 'STILL HERE', 'WE SEE', 'CLOSER', 'STAY'] as const;
 const GHOST_PERIOD = 7; // one ghost word every 7 ticks (~10 s), shown for one tick (~1.5 s)
 const GHOST_TICK_MS = 1500;
+const STUCK_HELP_MS = 15000;
 const SCALE_TICKS = Array.from({ length: 21 }, (_, idx) => 30 + idx);
 const REVEAL_STEPS = 18; // 18 * 50 ms = 900 ms left-to-right settle
 const VISITS_STORAGE_KEY = 'station404:visits';
 // Typing these three digits anywhere on the page jumps the dial to a hidden channel.
 const CODE_FREQUENCIES: Record<string, number> = { '404': 40.4, '333': 33.3, '444': 44.4 };
+
+type WatcherProps = {
+  className: string;
+  pointing?: 'left' | 'right' | 'down';
+  alert?: boolean;
+  shy?: boolean;
+  label?: string;
+};
+
+function TinyWatcher({ className, pointing, alert = false, shy = false, label }: WatcherProps) {
+  return (
+    <span
+      className={className}
+      data-shy={shy ? 'true' : 'false'}
+      data-alert={alert ? 'true' : 'false'}
+      aria-hidden="true"
+    >
+      <svg
+        className="watcher-svg"
+        width="20"
+        height="22"
+        viewBox="0 0 20 22"
+        fill="none"
+      >
+        {/* Two thin antenna feelers */}
+        <path
+          d="M7 6L5 2M13 6L15 2"
+          stroke="currentColor"
+          strokeWidth="1.2"
+          strokeLinecap="round"
+        />
+        {/* Crooked crouched head/body silhouette */}
+        <path
+          d="M4 21C4 14 5 7 10 7C15 7 16 14 16 21Z"
+          fill="var(--cabinet)"
+          stroke="currentColor"
+          strokeWidth="1.2"
+        />
+        {/* Pinprick eyes that track the pointer via CSS vars */}
+        <g className="watcher-eyes">
+          <circle cx="8" cy="12" r="1.2" className="watcher-eye" />
+          <circle cx="12" cy="12" r="1.2" className="watcher-eye" />
+        </g>
+        {/* Thin pointing limb when guiding a stuck visitor */}
+        {pointing === 'left' && (
+          <path d="M5 15L1 15M2.5 13.5L1 15L2.5 16.5" stroke="currentColor" strokeWidth="1.2" />
+        )}
+        {pointing === 'right' && (
+          <path d="M15 15L19 15M17.5 13.5L19 15L17.5 16.5" stroke="currentColor" strokeWidth="1.2" />
+        )}
+        {pointing === 'down' && (
+          <path d="M10 17L10 21M8.5 19.5L10 21L11.5 19.5" stroke="currentColor" strokeWidth="1.2" />
+        )}
+      </svg>
+      {label && <span className="watcher-whisper">{label}</span>}
+    </span>
+  );
+}
 
 function garbleLine(text: string, seed: number, ghost?: string): string {
   const chars: string[] = text
@@ -68,15 +127,27 @@ export default function InteractiveElements() {
   const [hour, setHour] = useState<number | null>(null);
   const [isSkipped, setIsSkipped] = useState<boolean>(false);
   const [reducedMotion, setReducedMotion] = useState<boolean>(false);
+  const [mounted, setMounted] = useState<boolean>(false);
   const [revealStep, setRevealStep] = useState<number>(REVEAL_STEPS);
   const [ghostTick, setGhostTick] = useState<number>(0);
+  const [isStuck, setIsStuck] = useState<boolean>(false);
+  const [shyIndex, setShyIndex] = useState<number | null>(null);
+  const [returnedFromBlur, setReturnedFromBlur] = useState<boolean>(false);
+  const [operatorNote, setOperatorNote] = useState<string>('');
+  const [navGuidePos, setNavGuidePos] = useState<{ x: number; y: number } | null>(null);
   const [announcement, setAnnouncement] = useState<string>('');
 
+  const stationRef = useRef<HTMLElement | null>(null);
   const scaleRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const echoRef = useRef<HTMLSpanElement | null>(null);
+  const peekRefs = useRef<Array<HTMLSpanElement | null>>([]);
   const draggingRef = useRef<boolean>(false);
   const codeBufferRef = useRef<string>('');
-  const prevStateRef = useRef({ locked: false, clear: false, secret: false });
+  const prevStrengthRef = useRef<number>(0);
+  const stuckTimerRef = useRef<number | null>(null);
+  const noteTimerRef = useRef<number | null>(null);
+  const prevStateRef = useRef({ locked: false, clear: false, secret: false, stuck: false });
 
   const strength = signalStrength(freq, targetFreq);
   const isSignalStrong = strength >= 0.85;
@@ -99,21 +170,19 @@ export default function InteractiveElements() {
     [encodedLines],
   );
 
-  // Ghost word schedule (visual only, never while motion is reduced or the message is resolved).
   const ghostActive =
     !reducedMotion && !isRevealed && !isSignalStrong && ghostTick % GHOST_PERIOD === GHOST_PERIOD - 1;
   const ghostLineIdx = hashString(`gl:${ghostTick}`) % message.lines.length;
   const ghostWord = GHOST_WORDS[hashString(`gw:${ghostTick}`) % GHOST_WORDS.length] ?? 'STAY';
 
-  // Sync dials when the target frequency changes (including the post-hydration switch to the real path).
-  useEffect(() => {
-    setFreq(initialFreq);
-    setGuessKey(1);
-    setIsSkipped(false);
-  }, [initialFreq]);
+  const flashNote = (text: string) => {
+    setOperatorNote(text);
+    if (noteTimerRef.current !== null) window.clearTimeout(noteTimerRef.current);
+    noteTimerRef.current = window.setTimeout(() => setOperatorNote(''), 5500);
+  };
 
-  // Visit counter and local hour stay on-device and are never sent anywhere. Read once per mount.
   useEffect(() => {
+    setMounted(true);
     setHour(new Date().getHours());
     try {
       const raw = window.localStorage.getItem(VISITS_STORAGE_KEY);
@@ -124,7 +193,17 @@ export default function InteractiveElements() {
     } catch {
       setVisit(1);
     }
+    return () => {
+      if (noteTimerRef.current !== null) window.clearTimeout(noteTimerRef.current);
+    };
   }, []);
+
+  useEffect(() => {
+    setFreq(initialFreq);
+    setGuessKey(1);
+    setIsSkipped(false);
+    setIsStuck(false);
+  }, [initialFreq]);
 
   useEffect(() => {
     const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -134,7 +213,152 @@ export default function InteractiveElements() {
     return () => mq.removeEventListener('change', syncMotion);
   }, []);
 
-  // Slow clock that drives the ghost words.
+  // 15-second stuck timer: resets on meaningful interaction; stops once revealed.
+  useEffect(() => {
+    if (!mounted || isRevealed) {
+      setIsStuck(false);
+      return;
+    }
+    const armTimer = () => {
+      if (stuckTimerRef.current !== null) window.clearTimeout(stuckTimerRef.current);
+      setIsStuck(false);
+      stuckTimerRef.current = window.setTimeout(() => setIsStuck(true), STUCK_HELP_MS);
+    };
+    armTimer();
+    const onActivity = () => armTimer();
+    window.addEventListener('pointerdown', onActivity, { passive: true });
+    window.addEventListener('keydown', onActivity);
+    return () => {
+      if (stuckTimerRef.current !== null) window.clearTimeout(stuckTimerRef.current);
+      window.removeEventListener('pointerdown', onActivity);
+      window.removeEventListener('keydown', onActivity);
+    };
+  }, [mounted, isRevealed]);
+
+  // Position the navigation helper beside .nav-home (or the skip button) when stuck for 15 s.
+  useEffect(() => {
+    if (!isStuck || isRevealed) {
+      setNavGuidePos(null);
+      return;
+    }
+    const updatePosition = () => {
+      const anchor =
+        document.querySelector('.nav-home') ??
+        stationRef.current?.querySelector('.station-btn--primary');
+      if (!anchor) {
+        setNavGuidePos(null);
+        return;
+      }
+      const rect = anchor.getBoundingClientRect();
+      if (rect.bottom < 0 || rect.top > window.innerHeight) {
+        setNavGuidePos(null);
+        return;
+      }
+      const x = Math.min(Math.max(8, rect.right + 10), window.innerWidth - 118);
+      const y = Math.min(Math.max(8, rect.top + rect.height / 2 - 12), window.innerHeight - 34);
+      setNavGuidePos({ x, y });
+    };
+    updatePosition();
+    window.addEventListener('scroll', updatePosition, { passive: true });
+    window.addEventListener('resize', updatePosition);
+    return () => {
+      window.removeEventListener('scroll', updatePosition);
+      window.removeEventListener('resize', updatePosition);
+    };
+  }, [isStuck, isRevealed]);
+
+  // Eye tracking, shy ducking when pointer nears a peeking watcher, and lagging cursor echo.
+  useEffect(() => {
+    if (!mounted || reducedMotion) return;
+    const finePointer = window.matchMedia('(pointer: fine)').matches;
+    if (!finePointer) return;
+
+    let targetX = window.innerWidth / 2;
+    let targetY = window.innerHeight / 2;
+    let echoX = targetX;
+    let echoY = targetY;
+    let lastMove = performance.now();
+    let rafId = 0;
+
+    const onPointerMove = (e: PointerEvent) => {
+      targetX = e.clientX;
+      targetY = e.clientY;
+      lastMove = performance.now();
+
+      const stationEl = stationRef.current;
+      if (stationEl) {
+        const rect = stationEl.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        const lx = Math.max(-1.4, Math.min(1.4, ((e.clientX - cx) / Math.max(1, rect.width)) * 2.8));
+        const ly = Math.max(-1.4, Math.min(1.4, ((e.clientY - cy) / Math.max(1, rect.height)) * 2.8));
+        stationEl.style.setProperty('--look-x', `${lx.toFixed(2)}px`);
+        stationEl.style.setProperty('--look-y', `${ly.toFixed(2)}px`);
+      }
+
+      let nearestShy: number | null = null;
+      peekRefs.current.forEach((el, idx) => {
+        if (!el) return;
+        const r = el.getBoundingClientRect();
+        const dist = Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2));
+        if (dist < 64) nearestShy = idx;
+      });
+      setShyIndex(nearestShy);
+    };
+
+    const tick = (now: number) => {
+      if (!document.hidden && echoRef.current) {
+        const idleMs = now - lastMove;
+        // Normal trail feels slightly delayed; when your hand goes still, it quietly closes the gap.
+        const ease = idleMs > 2800 ? 0.03 : 0.1;
+        echoX += (targetX - echoX) * ease;
+        echoY += (targetY - echoY) * ease;
+        echoRef.current.style.transform = `translate3d(${echoX.toFixed(1)}px, ${echoY.toFixed(1)}px, 0)`;
+      }
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    window.addEventListener('pointermove', onPointerMove, { passive: true });
+    rafId = window.requestAnimationFrame(tick);
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [mounted, reducedMotion]);
+
+  // Detect tab switching: something shifted while the visitor looked away.
+  useEffect(() => {
+    let leftTab = false;
+    const onVisibility = () => {
+      if (document.hidden) {
+        leftTab = true;
+      } else if (leftTab && !isRevealed) {
+        leftTab = false;
+        setReturnedFromBlur(true);
+        flashNote('You left the receiver unattended.');
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [isRevealed]);
+
+  // Warn quietly if the visitor lingers on 40.4 MHz or sweeps straight past the target.
+  useEffect(() => {
+    const prev = prevStrengthRef.current;
+    if (prev >= 0.85 && strength < 0.65 && !isRevealed) {
+      flashNote('you just passed it.');
+    }
+    prevStrengthRef.current = strength;
+  }, [strength, isRevealed]);
+
+  useEffect(() => {
+    if (!isAt404) return;
+    const timer = window.setTimeout(() => {
+      flashNote('why are you still listening to 40.4?');
+    }, 6000);
+    return () => window.clearTimeout(timer);
+  }, [isAt404]);
+
   useEffect(() => {
     if (reducedMotion || isRevealed) return;
     const timer = window.setInterval(() => {
@@ -143,7 +367,6 @@ export default function InteractiveElements() {
     return () => window.clearInterval(timer);
   }, [reducedMotion, isRevealed]);
 
-  // Visual-only +/-0.05 MHz carrier drift on a ~12 s sine; dial state and puzzle logic stay untouched.
   useEffect(() => {
     if (reducedMotion) {
       scaleRef.current?.style.setProperty('--drift-mhz', '0');
@@ -161,7 +384,6 @@ export default function InteractiveElements() {
     return () => window.cancelAnimationFrame(rafId);
   }, [reducedMotion]);
 
-  // Low-fps (12 fps) static grain canvas; draws a single frame under prefers-reduced-motion.
   useEffect(() => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
@@ -200,7 +422,6 @@ export default function InteractiveElements() {
     return () => window.cancelAnimationFrame(rafId);
   }, [pathname, reducedMotion]);
 
-  // Global typed shortcut ("404", "333", "444") when focus is outside form controls.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -229,7 +450,6 @@ export default function InteractiveElements() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  // Left-to-right 900 ms settle when unlocked or skipped (instant under reduced motion).
   useEffect(() => {
     if (!isRevealed) {
       setRevealStep(0);
@@ -251,7 +471,6 @@ export default function InteractiveElements() {
     return () => window.clearInterval(timer);
   }, [isRevealed, reducedMotion]);
 
-  // Announce state transitions only, never every dial step.
   useEffect(() => {
     const prev = prevStateRef.current;
     if (isUnlocked && !prev.clear) {
@@ -260,19 +479,27 @@ export default function InteractiveElements() {
       setAnnouncement('Signal locked. Something noticed.');
     } else if (hasSecret && !prev.secret) {
       setAnnouncement('A hidden transmission is playing on this frequency.');
+    } else if (isStuck && !prev.stuck) {
+      setAnnouncement('A small watcher points toward the tuning dial and the way home.');
     }
-    prevStateRef.current = { locked: isSignalLocked, clear: isUnlocked, secret: hasSecret };
-  }, [isSignalLocked, isUnlocked, hasSecret]);
+    prevStateRef.current = {
+      locked: isSignalLocked,
+      clear: isUnlocked,
+      secret: hasSecret,
+      stuck: isStuck,
+    };
+  }, [isSignalLocked, isUnlocked, hasSecret, isStuck]);
 
   const handleReset = () => {
     setFreq(initialFreq);
     setGuessKey(1);
     setIsSkipped(false);
+    setIsStuck(false);
+    setOperatorNote('');
     setRevealStep(0);
   };
 
   const freqPct = ((freq - 30) / 20) * 100;
-  // Hold back the final 1-step crackle until locked within 0.1 MHz of targetFreq.
   const effectiveGuess = isSignalLocked
     ? guessKey
     : guessKey === trueKey
@@ -280,8 +507,47 @@ export default function InteractiveElements() {
       : guessKey;
   const revealProgress = revealStep / REVEAL_STEPS;
 
+  const dialHelperText = !isSignalStrong
+    ? freq > targetFreq
+      ? '← lower'
+      : 'higher →'
+    : guessKey > trueKey
+      ? '← lower key'
+      : 'higher key →';
+
   return (
-    <section className="station" aria-labelledby="station-title">
+    <section ref={stationRef} className="station" aria-labelledby="station-title">
+      {/* Peeking cabinet watchers (always watching, duck away when cursor approaches) */}
+      {mounted && (
+        <div className="watchers-layer" aria-hidden="true">
+          <span ref={(el) => { peekRefs.current[0] = el; }} className="watcher-anchor watcher-anchor--tr">
+            <TinyWatcher className="watcher watcher--peek" shy={shyIndex === 0} />
+          </span>
+          <span ref={(el) => { peekRefs.current[1] = el; }} className="watcher-anchor watcher-anchor--bl">
+            <TinyWatcher className="watcher watcher--peek" shy={shyIndex === 1} />
+          </span>
+          {returnedFromBlur && (
+            <span ref={(el) => { peekRefs.current[2] = el; }} className="watcher-anchor watcher-anchor--tl">
+              <TinyWatcher className="watcher watcher--peek" alert shy={shyIndex === 2} />
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Subtle lagging cursor afterimage on fine-pointer non-reduced-motion devices */}
+      {mounted && !reducedMotion && <span ref={echoRef} className="cursor-echo" aria-hidden="true" />}
+
+      {/* Fixed navigation helper beside the home escape link when stuck for 15 seconds */}
+      {mounted && isStuck && !isRevealed && navGuidePos && (
+        <div
+          className="watcher-nav-guide"
+          style={{ left: `${navGuidePos.x}px`, top: `${navGuidePos.y}px` }}
+          aria-hidden="true"
+        >
+          <TinyWatcher className="watcher watcher--guide" pointing="left" alert label="this way out" />
+        </div>
+      )}
+
       <div className="station-controls">
         <h2 id="station-title" className="station-plate">
           STATION 404 · DEAD AIR
@@ -314,9 +580,19 @@ export default function InteractiveElements() {
           className="station-scale-wrap"
           style={{ '--freq-pct': freqPct.toFixed(3) } as CSSProperties}
         >
-          <label htmlFor="freq-dial" className="station-label">
-            Tuning frequency
-          </label>
+          <div className="station-label-row">
+            <label htmlFor="freq-dial" className="station-label">
+              Tuning frequency
+            </label>
+            {mounted && isStuck && !isRevealed && !isSignalStrong && (
+              <TinyWatcher
+                className="watcher watcher--inline"
+                pointing={freq > targetFreq ? 'left' : 'right'}
+                alert
+                label={dialHelperText}
+              />
+            )}
+          </div>
           <div className="station-scale" aria-hidden="true">
             <div className="station-ticks">
               {SCALE_TICKS.map((mhz) => (
@@ -358,9 +634,19 @@ export default function InteractiveElements() {
         </div>
 
         <div className="station-key-wrap">
-          <label htmlFor="key-dial" className="station-label">
-            Decoding key
-          </label>
+          <div className="station-label-row">
+            <label htmlFor="key-dial" className="station-label">
+              Decoding key
+            </label>
+            {mounted && isStuck && !isRevealed && isSignalStrong && (
+              <TinyWatcher
+                className="watcher watcher--inline"
+                pointing={guessKey > trueKey ? 'left' : 'right'}
+                alert
+                label={dialHelperText}
+              />
+            )}
+          </div>
           <input
             id="key-dial"
             type="range"
@@ -369,7 +655,10 @@ export default function InteractiveElements() {
             max={25}
             step={1}
             value={guessKey}
-            onChange={(e) => setGuessKey(Math.trunc(Number(e.target.value)))}
+            onChange={(e) => {
+              if (!isSignalStrong) flashNote('the key does nothing in static.');
+              setGuessKey(Math.trunc(Number(e.target.value)));
+            }}
             aria-label="Decoding key"
             aria-valuetext={`key ${guessKey}`}
           />
@@ -413,9 +702,15 @@ export default function InteractiveElements() {
           {cipherGroups.join(' ')}
         </div>
 
+        <p className="station-margin-whisper" aria-hidden="true">
+          do not read the numbers aloud
+        </p>
+
         <div className="station-transcript">
           <p className={isRevealed ? 'station-status station-status--clear' : 'station-status'}>
-            {isRevealed ? 'Signal clear. It was waiting.' : 'Nothing yet. Keep tuning. It knows you are trying.'}
+            {isRevealed
+              ? 'Signal clear. It was waiting.'
+              : operatorNote || 'Nothing yet. Keep tuning. It knows you are trying.'}
           </p>
 
           {!isRevealed ? (
