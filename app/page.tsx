@@ -179,7 +179,7 @@ export default function Page() {
     );
     setQuery("");
     if (match) {
-      document.getElementById(match.id)?.scrollIntoView();
+      window.location.assign("/" + match.id);
     } else {
       // Full page navigation to a URL that doesn't exist, so the server answers with a real 404
       window.location.assign("/search/" + encodeURIComponent(q));
@@ -200,9 +200,9 @@ export default function Page() {
 
       <header className="navbar">
         <div className="navbar-inner">
-          <a href="#home" className="logo"><span className="logo-mark">S</span>Hotel Sunnyside</a>
+          <a href="/" className="logo"><span className="logo-mark">S</span>Hotel Sunnyside</a>
           <nav aria-label="Main">
-            {SECTIONS.map((s) => <a key={s.id} href={"#" + s.id}>{s.title}</a>)}
+            {SECTIONS.map((s) => <a key={s.id} href={"/" + s.id}>{s.title}</a>)}
             {DEAD_ENDS.map((d) => <a key={d.href} href={d.href}>{d.title}</a>)}
           </nav>
           <span className="clock-label" aria-label="Local time">11:47 PM</span>
@@ -244,8 +244,8 @@ export default function Page() {
             <h1>Welcome back<br />to Hotel Sunnyside.</h1>
             <p>{sub}</p>
             <div className="hero-actions">
-              <a className="btn primary" href="#about">Enter the lobby</a>
-              <a className="btn ghost" href="#contact">Request a room</a>
+              <a className="btn primary" href="/about">Enter the lobby</a>
+              <a className="btn ghost" href="/contact">Request a room</a>
             </div>
           </div>
         </section>
