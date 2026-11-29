@@ -142,7 +142,7 @@ export default function HotelSite({ page }: { page: HotelPage }) {
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    document.title = `Hotel Sunnyside — ${page[0].toUpperCase()}${page.slice(1)}`;
+    document.title = `Hotel Sunnyside — ${page.charAt(0).toUpperCase()}${page.slice(1)}`;
   }, []);
 
   // Uncanny touch: if you stop moving, the page notices. It reverts when you move again.
