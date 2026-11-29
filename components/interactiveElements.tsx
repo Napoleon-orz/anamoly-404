@@ -1,7 +1,7 @@
 // components/InteractiveElements.tsx
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useRequestedPath } from '@/lib/useRequestedPath';
 import {
   buildMessage,
@@ -80,7 +80,7 @@ export default function InteractiveElements() {
 
   const strength = signalStrength(freq, targetFreq);
   const isSignalStrong = strength >= 0.85;
-  const isSignalLocked = strength >= 0.99;
+  const isSignalLocked = strength >= 1; // exactly within 0.1 MHz of the target
   const isAt404 = Math.round(freq * 10) === 404;
   const secretText = secretForFrequency(freq);
   const hasSecret = secretText !== null;
@@ -312,7 +312,7 @@ export default function InteractiveElements() {
         <div
           ref={scaleRef}
           className="station-scale-wrap"
-          style={{ ['--freq-pct' as string]: freqPct.toFixed(3) }}
+          style={{ '--freq-pct': freqPct.toFixed(3) } as CSSProperties}
         >
           <label htmlFor="freq-dial" className="station-label">
             Tuning frequency
