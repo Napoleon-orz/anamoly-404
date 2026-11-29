@@ -1,7 +1,16 @@
+// lib/numbersStation.ts
+
 const GARBLE_GLYPHS = ['#', '%', '▒', '/', '\\', '?', '_', '+'] as const;
 const SECRET_LINE =
-  'THE OPERATOR WAS NEVER AT THE DESK ,THE DESK WAS WAITING FOR YOU';
+  'THE OPERATOR WAS NEVER AT THE DESK THE DESK WAS WAITING FOR YOU';
 
+function pad2(n: number): string {
+  return n < 10 ? `0${n}` : String(n);
+}
+
+/**
+ * Stable unsigned 32-bit FNV-1a hash. Deterministic across server and client.
+ */
 export function hashString(s: string): number {
   let hash = 0x811c9dc5;
   for (let i = 0; i < s.length; i += 1) {
@@ -11,6 +20,10 @@ export function hashString(s: string): number {
   return hash >>> 0;
 }
 
+/**
+ * Maps a path to 30.0..50.0 MHz (one decimal) while excluding 40.0..40.8 MHz
+ * so no generated target frequency ever falls within 0.4 MHz of reserved 40.4.
+ */
 export function pathToFrequency(path: string): number {
   // 300..399 (100 steps) + 409..500 (92 steps) = 192 valid 0.1 MHz channels.
   const idx = hashString(path) % 192;
@@ -18,10 +31,17 @@ export function pathToFrequency(path: string): number {
   return tenths / 10;
 }
 
+/**
+ * Maps a path deterministically to a Caesar key in 1..25.
+ */
 export function pathToKey(path: string): number {
   return (hashString(path) % 25) + 1;
 }
 
+/**
+ * Safely decodes and normalizes a URL path to uppercase A-Z and single spaces,
+ * truncating on a word boundary when possible. Falls back to "NOWHERE".
+ */
 export function sanitiseForBroadcast(path: string, maxLen = 24): string {
   if (maxLen <= 0) return 'NOWHERE';
 
@@ -38,15 +58,19 @@ export function sanitiseForBroadcast(path: string, maxLen = 24): string {
   if (cleaned.length <= maxLen) return cleaned;
 
   const slice = cleaned.slice(0, maxLen);
-  if (cleaned[maxLen] === ' ') return slice.trimEnd();
+  if (cleaned[maxLen] === ' ') return slice.trim();
 
   const lastSpace = slice.lastIndexOf(' ');
   return lastSpace > 0 ? slice.slice(0, lastSpace) : slice;
 }
 
+/**
+ * Encodes uppercase A-Z and spaces into two-digit groups.
+ * Index 0 is the two-digit key hint; letters shift by key mod 26; space is "00".
+ */
 export function encodeMessage(text: string, key: number): string[] {
   const shift = ((Math.trunc(key) % 26) + 26) % 26;
-  const groups: string[] = [String(shift).padStart(2, '0')];
+  const groups: string[] = [pad2(shift)];
 
   for (const ch of text.toUpperCase()) {
     if (ch === ' ') {
@@ -54,13 +78,16 @@ export function encodeMessage(text: string, key: number): string[] {
     } else if (ch >= 'A' && ch <= 'Z') {
       const n = ch.charCodeAt(0) - 64;
       const encoded = ((n - 1 + shift) % 26) + 1;
-      groups.push(String(encoded).padStart(2, '0'));
+      groups.push(pad2(encoded));
     }
   }
 
   return groups;
 }
 
+/**
+ * Decodes transmitted digit groups using guessKey, skipping index 0 (the key hint).
+ */
 export function decodeGroups(groups: string[], guessKey: number): string {
   if (groups.length <= 1) return '';
   const shift = ((Math.trunc(guessKey) % 26) + 26) % 26;
@@ -83,6 +110,10 @@ export function decodeGroups(groups: string[], guessKey: number): string {
   return decoded;
 }
 
+/**
+ * Gradually resolves the true transcript as guessKey nears trueKey on the 1..25 ring.
+ * Circular distance d (0..12) gates per-letter hash v (0..12): v >= d reveals the true letter.
+ */
 export function resolveWithNoise(
   groups: string[],
   trueKey: number,
@@ -119,6 +150,9 @@ export function resolveWithNoise(
   return out;
 }
 
+/**
+ * Smooth carrier signal strength in [0, 1]; locks at 1 within 0.1 MHz of targetFreq.
+ */
 export function signalStrength(freq: number, targetFreq: number): number {
   if (!Number.isFinite(freq) || !Number.isFinite(targetFreq)) return 0;
 
@@ -131,6 +165,9 @@ export function signalStrength(freq: number, targetFreq: number): number {
   return 0.5 * (1 + Math.cos(Math.PI * t));
 }
 
+/**
+ * Builds the visit-aware broadcast lines (strictly A-Z and spaces) plus the 40.4 MHz secret.
+ */
 export function buildMessage(
   path: string,
   visit: number,
