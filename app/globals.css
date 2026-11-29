@@ -1,6 +1,6 @@
 /* app/globals.css
    Palette + base layout, then the merged component CSS:
-   InteractiveElements, RecoverySearch, Navigation. */
+   InteractiveElements, RecoverySearch, Navigation, Watchers. */
 
 :root {
   /* Radio-cabinet palette. Contrast against --cabinet:
@@ -150,6 +150,14 @@ body {
   display: flex;
   flex-direction: column;
   gap: 0.45rem;
+}
+
+.station-label-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
 }
 
 .station-label {
@@ -324,7 +332,8 @@ body {
 }
 
 .station-digits,
-.station-transcript {
+.station-transcript,
+.station-margin-whisper {
   position: relative;
   z-index: 1;
 }
@@ -338,6 +347,14 @@ body {
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
   color: var(--lettering);
+}
+
+.station-margin-whisper {
+  margin: -0.5rem 0 -0.25rem;
+  color: var(--cabinet);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.75rem;
+  line-height: 1.2;
 }
 
 .station-key-hint {
@@ -433,6 +450,141 @@ body {
   .station-btn {
     transition: none;
     transition-duration: 0ms;
+  }
+}
+
+/* ---------- Cursor-sized peeking & navigation watchers ---------- */
+
+.watchers-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.watcher-anchor {
+  position: absolute;
+  pointer-events: none;
+}
+
+.watcher-anchor--tr {
+  top: 0.25rem;
+  right: 0.75rem;
+}
+
+.watcher-anchor--bl {
+  bottom: 0.2rem;
+  left: 0.75rem;
+}
+
+.watcher-anchor--tl {
+  top: 0.25rem;
+  left: 0.75rem;
+}
+
+.watcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: color-mix(in srgb, var(--lettering) 85%, var(--cabinet));
+  pointer-events: none;
+}
+
+.watcher[data-alert="true"] {
+  color: var(--ink);
+}
+
+.watcher--peek {
+  opacity: 0.85;
+  transform: translateY(4px);
+  transition: transform 280ms ease, opacity 280ms ease;
+  animation: watcher-peek 11s ease-in-out infinite;
+}
+
+.watcher--peek[data-shy="true"] {
+  animation: none;
+  opacity: 0.12;
+  transform: translateY(14px);
+}
+
+.watcher-eye {
+  fill: var(--phosphor);
+  transform: translate(var(--look-x, 0px), var(--look-y, 0px));
+}
+
+.watcher[data-alert="true"] .watcher-eye {
+  fill: var(--ink);
+}
+
+.watcher--inline,
+.watcher--guide {
+  animation: whisper-in 600ms ease both;
+}
+
+.watcher-nav-guide {
+  position: fixed;
+  z-index: 8;
+  pointer-events: none;
+}
+
+.watcher-whisper {
+  padding: 0.1rem 0.4rem;
+  background-color: var(--cabinet);
+  color: var(--lettering);
+  border: 1px solid color-mix(in srgb, var(--lettering) 35%, var(--cabinet));
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.75rem;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.cursor-echo {
+  position: fixed;
+  top: -5px;
+  left: -5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--phosphor) 45%, transparent);
+  pointer-events: none;
+  z-index: 7;
+  will-change: transform;
+}
+
+@keyframes watcher-peek {
+  0%,
+  18% {
+    transform: translateY(12px);
+    opacity: 0.25;
+  }
+  28%,
+  65% {
+    transform: translateY(0);
+    opacity: 0.9;
+  }
+  78%,
+  100% {
+    transform: translateY(12px);
+    opacity: 0.2;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .watcher--peek,
+  .watcher--inline,
+  .watcher--guide {
+    animation: none;
+    transition: none;
+    transform: none;
+  }
+
+  .watcher-eye {
+    transform: none;
+  }
+
+  .cursor-echo {
+    display: none;
   }
 }
 
