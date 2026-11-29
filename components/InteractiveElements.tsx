@@ -1,14 +1,7 @@
 // components/InteractiveElements.tsx
 'use client';
 
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-  type PointerEvent as ReactPointerEvent,
-} from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useRequestedPath } from '@/lib/useRequestedPath';
 import {
   buildMessage,
@@ -32,99 +25,59 @@ const VISITS_STORAGE_KEY = 'station404:visits';
 // Typing these three digits anywhere on the page jumps the dial to a hidden channel.
 const CODE_FREQUENCIES: Record<string, number> = { '404': 40.4, '333': 33.3, '444': 44.4 };
 
-type WindowWithWebkitAudio = Window & {
-  webkitAudioContext?: typeof AudioContext;
-};
-
-type AudioRig = {
-  ctx: AudioContext;
-  masterGain: GainNode;
-  staticGain: GainNode;
-  carrierGain: GainNode;
-  carrierOsc: OscillatorNode;
-};
-
 type WatcherProps = {
   className: string;
   pointing?: 'left' | 'right' | 'down';
   alert?: boolean;
   shy?: boolean;
-  walking?: boolean;
-  facing?: 'left' | 'right';
-  dragging?: boolean;
   label?: string;
-  onGrabDown?: (e: ReactPointerEvent<HTMLSpanElement>) => void;
 };
 
-function TinyWatcher({
-  className,
-  pointing,
-  alert = false,
-  shy = false,
-  walking = false,
-  facing = 'right',
-  dragging = false,
-  label,
-  onGrabDown,
-}: WatcherProps) {
+function TinyWatcher({ className, pointing, alert = false, shy = false, label }: WatcherProps) {
   return (
     <span
       className={className}
       data-shy={shy ? 'true' : 'false'}
       data-alert={alert ? 'true' : 'false'}
-      data-walking={walking ? 'true' : 'false'}
-      data-facing={facing}
-      data-dragging={dragging ? 'true' : 'false'}
-      onPointerDown={onGrabDown}
       aria-hidden="true"
     >
-      <span className="watcher-stage">
-        <span className="watcher-ground-shadow" />
-        <span className="watcher-rig">
-          {/* Mid-depth shaded 3D body + articulated legs & antennae */}
-          <svg className="watcher-body-svg" width="22" height="26" viewBox="0 0 22 26" fill="none">
-            <defs>
-              <radialGradient id="watcher-shell" cx="38%" cy="32%" r="68%">
-                <stop offset="0%" stopColor="var(--lettering)" stopOpacity="0.42" />
-                <stop offset="55%" stopColor="var(--cabinet)" stopOpacity="0.96" />
-                <stop offset="100%" stopColor="var(--cabinet)" stopOpacity="1" />
-              </radialGradient>
-            </defs>
-            <g className="watcher-antennae">
-              <path d="M8 7L5 2M14 7L17 2" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
-              <circle cx="5" cy="2" r="1" fill="currentColor" />
-              <circle cx="17" cy="2" r="1" fill="currentColor" />
-            </g>
-            {/* Articulated left & right legs */}
-            <path d="M8 19L6.5 24.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" className="watcher-leg watcher-leg--l" />
-            <path d="M14 19L15.5 24.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" className="watcher-leg watcher-leg--r" />
-            {/* Volumetric dome torso */}
-            <path
-              d="M4.5 20C4.5 12.5 6 6.5 11 6.5C16 6.5 17.5 12.5 17.5 20C15 21 7 21 4.5 20Z"
-              fill="url(#watcher-shell)"
-              stroke="currentColor"
-              strokeWidth="1.2"
-            />
-            {pointing === 'left' && (
-              <path d="M5 14.5L0.8 14.5M2.5 13L0.8 14.5L2.5 16" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
-            )}
-            {pointing === 'right' && (
-              <path d="M17 14.5L21.2 14.5M19.5 13L21.2 14.5L19.5 16" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
-            )}
-            {pointing === 'down' && (
-              <path d="M11 18L11 24M9.5 22L11 24L12.5 22" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
-            )}
-          </svg>
-
-          {/* Forward Z-plane for glowing eyes so 3D head rotation creates real parallax */}
-          <svg className="watcher-face-svg" width="22" height="26" viewBox="0 0 22 26" fill="none">
-            <g className="watcher-eyes">
-              <circle cx="8.5" cy="12.5" r="1.35" className="watcher-eye" />
-              <circle cx="13.5" cy="12.5" r="1.35" className="watcher-eye" />
-            </g>
-          </svg>
-        </span>
-      </span>
+      <svg
+        className="watcher-svg"
+        width="20"
+        height="22"
+        viewBox="0 0 20 22"
+        fill="none"
+      >
+        {/* Two thin antenna feelers */}
+        <path
+          d="M7 6L5 2M13 6L15 2"
+          stroke="currentColor"
+          strokeWidth="1.2"
+          strokeLinecap="round"
+        />
+        {/* Crooked crouched head/body silhouette */}
+        <path
+          d="M4 21C4 14 5 7 10 7C15 7 16 14 16 21Z"
+          fill="var(--cabinet)"
+          stroke="currentColor"
+          strokeWidth="1.2"
+        />
+        {/* Pinprick eyes that track the pointer via CSS vars */}
+        <g className="watcher-eyes">
+          <circle cx="8" cy="12" r="1.2" className="watcher-eye" />
+          <circle cx="12" cy="12" r="1.2" className="watcher-eye" />
+        </g>
+        {/* Thin pointing limb when guiding a stuck visitor */}
+        {pointing === 'left' && (
+          <path d="M5 15L1 15M2.5 13.5L1 15L2.5 16.5" stroke="currentColor" strokeWidth="1.2" />
+        )}
+        {pointing === 'right' && (
+          <path d="M15 15L19 15M17.5 13.5L19 15L17.5 16.5" stroke="currentColor" strokeWidth="1.2" />
+        )}
+        {pointing === 'down' && (
+          <path d="M10 17L10 21M8.5 19.5L10 21L11.5 19.5" stroke="currentColor" strokeWidth="1.2" />
+        )}
+      </svg>
       {label && <span className="watcher-whisper">{label}</span>}
     </span>
   );
@@ -136,6 +89,7 @@ function garbleLine(text: string, seed: number, ghost?: string): string {
     .map((ch, i) =>
       ch === ' ' ? ' ' : (GARBLE_GLYPHS[hashString(`${seed}:w:${i}`) % GARBLE_GLYPHS.length] ?? '#'),
     );
+  // A real word surfaces through the static for a moment, then sinks back.
   if (ghost && ghost.length <= text.length) {
     const start = hashString(`${seed}:o`) % (text.length - ghost.length + 1);
     for (let i = 0; i < ghost.length; i += 1) {
@@ -161,21 +115,6 @@ function staggerLine(text: string, seed: number, progress: number): string {
   return out;
 }
 
-function playCueTone(rig: AudioRig, hz: number, durationSec: number, peakGain: number, delaySec = 0) {
-  const start = rig.ctx.currentTime + delaySec;
-  const osc = rig.ctx.createOscillator();
-  const env = rig.ctx.createGain();
-  osc.type = 'sine';
-  osc.frequency.setValueAtTime(hz, start);
-  env.gain.setValueAtTime(0.0001, start);
-  env.gain.linearRampToValueAtTime(peakGain, start + 0.012);
-  env.gain.exponentialRampToValueAtTime(0.0001, start + durationSec);
-  osc.connect(env);
-  env.connect(rig.masterGain);
-  osc.start(start);
-  osc.stop(start + durationSec + 0.02);
-}
-
 export default function InteractiveElements() {
   const pathname = useRequestedPath();
   const targetFreq = useMemo(() => pathToFrequency(pathname), [pathname]);
@@ -193,13 +132,9 @@ export default function InteractiveElements() {
   const [ghostTick, setGhostTick] = useState<number>(0);
   const [isStuck, setIsStuck] = useState<boolean>(false);
   const [shyIndex, setShyIndex] = useState<number | null>(null);
-  const [dragIndex, setDragIndex] = useState<number | null>(null);
-  const [facingDirs, setFacingDirs] = useState<Array<'left' | 'right'>>(['left', 'right', 'right']);
   const [returnedFromBlur, setReturnedFromBlur] = useState<boolean>(false);
   const [operatorNote, setOperatorNote] = useState<string>('');
   const [navGuidePos, setNavGuidePos] = useState<{ x: number; y: number } | null>(null);
-  const [soundOn, setSoundOn] = useState<boolean>(false);
-  const [hasWebAudio, setHasWebAudio] = useState<boolean>(true);
   const [announcement, setAnnouncement] = useState<string>('');
 
   const stationRef = useRef<HTMLElement | null>(null);
@@ -208,28 +143,15 @@ export default function InteractiveElements() {
   const echoRef = useRef<HTMLSpanElement | null>(null);
   const peekRefs = useRef<Array<HTMLSpanElement | null>>([]);
   const draggingRef = useRef<boolean>(false);
-  const dragStateRef = useRef<{
-    idx: number;
-    startX: number;
-    startY: number;
-    baseX: number;
-    baseY: number;
-  } | null>(null);
-  const watcherPosRef = useRef<Array<{ x: number; y: number }>>([
-    { x: 0, y: 0 },
-    { x: 0, y: 0 },
-    { x: 0, y: 0 },
-  ]);
   const codeBufferRef = useRef<string>('');
   const prevStrengthRef = useRef<number>(0);
   const stuckTimerRef = useRef<number | null>(null);
   const noteTimerRef = useRef<number | null>(null);
-  const audioRef = useRef<AudioRig | null>(null);
   const prevStateRef = useRef({ locked: false, clear: false, secret: false, stuck: false });
 
   const strength = signalStrength(freq, targetFreq);
   const isSignalStrong = strength >= 0.85;
-  const isSignalLocked = strength >= 1;
+  const isSignalLocked = strength >= 1; // exactly within 0.1 MHz of the target
   const isAt404 = Math.round(freq * 10) === 404;
   const secretText = secretForFrequency(freq);
   const hasSecret = secretText !== null;
@@ -262,8 +184,6 @@ export default function InteractiveElements() {
   useEffect(() => {
     setMounted(true);
     setHour(new Date().getHours());
-    const win = window as WindowWithWebkitAudio;
-    setHasWebAudio(Boolean(win.AudioContext || win.webkitAudioContext));
     try {
       const raw = window.localStorage.getItem(VISITS_STORAGE_KEY);
       const parsed = raw ? Number.parseInt(raw, 10) : 0;
@@ -293,6 +213,7 @@ export default function InteractiveElements() {
     return () => mq.removeEventListener('change', syncMotion);
   }, []);
 
+  // 15-second stuck timer: resets on meaningful interaction; stops once revealed.
   useEffect(() => {
     if (!mounted || isRevealed) {
       setIsStuck(false);
@@ -314,6 +235,7 @@ export default function InteractiveElements() {
     };
   }, [mounted, isRevealed]);
 
+  // Position the navigation helper beside .nav-home (or the skip button) when stuck for 15 s.
   useEffect(() => {
     if (!isStuck || isRevealed) {
       setNavGuidePos(null);
@@ -332,8 +254,8 @@ export default function InteractiveElements() {
         setNavGuidePos(null);
         return;
       }
-      const x = Math.min(Math.max(8, rect.right + 10), window.innerWidth - 124);
-      const y = Math.min(Math.max(8, rect.top + rect.height / 2 - 13), window.innerHeight - 36);
+      const x = Math.min(Math.max(8, rect.right + 10), window.innerWidth - 118);
+      const y = Math.min(Math.max(8, rect.top + rect.height / 2 - 12), window.innerHeight - 34);
       setNavGuidePos({ x, y });
     };
     updatePosition();
@@ -345,17 +267,17 @@ export default function InteractiveElements() {
     };
   }, [isStuck, isRevealed]);
 
-  // 3D head parallax, shy reaction, autonomous edge patrol, and smooth return after dragging.
+  // Eye tracking, shy ducking when pointer nears a peeking watcher, and lagging cursor echo.
   useEffect(() => {
     if (!mounted || reducedMotion) return;
     const finePointer = window.matchMedia('(pointer: fine)').matches;
+    if (!finePointer) return;
 
     let targetX = window.innerWidth / 2;
     let targetY = window.innerHeight / 2;
     let echoX = targetX;
     let echoY = targetY;
     let lastMove = performance.now();
-    let lastFacing: Array<'left' | 'right'> = ['left', 'right', 'right'];
     let rafId = 0;
 
     const onPointerMove = (e: PointerEvent) => {
@@ -363,28 +285,15 @@ export default function InteractiveElements() {
       targetY = e.clientY;
       lastMove = performance.now();
 
-      if (dragStateRef.current) {
-        const d = dragStateRef.current;
-        const stationRect = stationRef.current?.getBoundingClientRect();
-        const maxDx = stationRect ? stationRect.width * 0.42 : 140;
-        const maxDy = stationRect ? stationRect.height * 0.42 : 120;
-        const nx = Math.max(-maxDx, Math.min(maxDx, d.baseX + (e.clientX - d.startX)));
-        const ny = Math.max(-maxDy, Math.min(maxDy, d.baseY + (e.clientY - d.startY)));
-        watcherPosRef.current[d.idx] = { x: nx, y: ny };
-        return;
-      }
-
       const stationEl = stationRef.current;
       if (stationEl) {
         const rect = stationEl.getBoundingClientRect();
         const cx = rect.left + rect.width / 2;
         const cy = rect.top + rect.height / 2;
-        const nx = Math.max(-1, Math.min(1, (e.clientX - cx) / Math.max(1, rect.width * 0.5)));
-        const ny = Math.max(-1, Math.min(1, (e.clientY - cy) / Math.max(1, rect.height * 0.5)));
-        stationEl.style.setProperty('--look-x', `${(nx * 1.4).toFixed(2)}px`);
-        stationEl.style.setProperty('--look-y', `${(ny * 1.4).toFixed(2)}px`);
-        stationEl.style.setProperty('--tilt-y', `${(nx * 24).toFixed(1)}deg`);
-        stationEl.style.setProperty('--tilt-x', `${(-ny * 18).toFixed(1)}deg`);
+        const lx = Math.max(-1.4, Math.min(1.4, ((e.clientX - cx) / Math.max(1, rect.width)) * 2.8));
+        const ly = Math.max(-1.4, Math.min(1.4, ((e.clientY - cy) / Math.max(1, rect.height)) * 2.8));
+        stationEl.style.setProperty('--look-x', `${lx.toFixed(2)}px`);
+        stationEl.style.setProperty('--look-y', `${ly.toFixed(2)}px`);
       }
 
       let nearestShy: number | null = null;
@@ -397,130 +306,43 @@ export default function InteractiveElements() {
       setShyIndex(nearestShy);
     };
 
-    const onPointerUp = () => {
-      if (dragStateRef.current) {
-        dragStateRef.current = null;
-        setDragIndex(null);
-      }
-    };
-
     const tick = (now: number) => {
-      if (!document.hidden) {
-        if (finePointer && echoRef.current) {
-          const idleMs = now - lastMove;
-          const ease = idleMs > 2800 ? 0.03 : 0.1;
-          echoX += (targetX - echoX) * ease;
-          echoY += (targetY - echoY) * ease;
-          echoRef.current.style.transform = `translate3d(${echoX.toFixed(1)}px, ${echoY.toFixed(1)}px, 0)`;
-        }
-
-        // Subtle autonomous edge patrol so the watchers crawl along the cabinet lips.
-        const maxDrift = Math.min(54, (stationRef.current?.clientWidth ?? 320) * 0.14);
-        const goals = [
-          { x: -maxDrift * (0.5 + 0.5 * Math.sin(now / 4200)), y: 0 },
-          { x: maxDrift * (0.5 + 0.5 * Math.cos(now / 5100)), y: 0 },
-          { x: 0, y: 14 * (0.5 + 0.5 * Math.sin(now / 3800)) },
-        ];
-
-        peekRefs.current.forEach((el, idx) => {
-          if (!el) return;
-          const pos = watcherPosRef.current[idx];
-          const goal = goals[idx];
-          if (!pos || !goal) return;
-          if (dragStateRef.current?.idx !== idx) {
-            const dx = goal.x - pos.x;
-            const dy = goal.y - pos.y;
-            pos.x += dx * 0.035;
-            pos.y += dy * 0.035;
-            if (Math.abs(dx) > 1.5) {
-              const nextDir: 'left' | 'right' = dx < 0 ? 'left' : 'right';
-              if (lastFacing[idx] !== nextDir) {
-                lastFacing = lastFacing.map((v, i) => (i === idx ? nextDir : v));
-                setFacingDirs(lastFacing);
-              }
-            }
-          }
-          el.style.transform = `translate3d(${pos.x.toFixed(1)}px, ${pos.y.toFixed(1)}px, 0)`;
-        });
+      if (!document.hidden && echoRef.current) {
+        const idleMs = now - lastMove;
+        // Normal trail feels slightly delayed; when your hand goes still, it quietly closes the gap.
+        const ease = idleMs > 2800 ? 0.03 : 0.1;
+        echoX += (targetX - echoX) * ease;
+        echoY += (targetY - echoY) * ease;
+        echoRef.current.style.transform = `translate3d(${echoX.toFixed(1)}px, ${echoY.toFixed(1)}px, 0)`;
       }
       rafId = window.requestAnimationFrame(tick);
     };
 
     window.addEventListener('pointermove', onPointerMove, { passive: true });
-    window.addEventListener('pointerup', onPointerUp);
-    window.addEventListener('pointercancel', onPointerUp);
     rafId = window.requestAnimationFrame(tick);
     return () => {
       window.removeEventListener('pointermove', onPointerMove);
-      window.removeEventListener('pointerup', onPointerUp);
-      window.removeEventListener('pointercancel', onPointerUp);
       window.cancelAnimationFrame(rafId);
     };
   }, [mounted, reducedMotion]);
 
-  const handleGrabWatcher = (idx: number) => (e: ReactPointerEvent<HTMLSpanElement>) => {
-    if (reducedMotion) return;
-    e.stopPropagation();
-    const pos = watcherPosRef.current[idx] ?? { x: 0, y: 0 };
-    dragStateRef.current = {
-      idx,
-      startX: e.clientX,
-      startY: e.clientY,
-      baseX: pos.x,
-      baseY: pos.y,
-    };
-    setDragIndex(idx);
-    setShyIndex(null);
-    flashNote('it did not like being touched.');
-  };
-
+  // Detect tab switching: something shifted while the visitor looked away.
   useEffect(() => {
     let leftTab = false;
     const onVisibility = () => {
-      const rig = audioRef.current;
       if (document.hidden) {
         leftTab = true;
-        if (rig && soundOn) rig.masterGain.gain.setTargetAtTime(0, rig.ctx.currentTime, 0.05);
-      } else {
-        if (rig && soundOn) rig.masterGain.gain.setTargetAtTime(1, rig.ctx.currentTime, 0.08);
-        if (leftTab && !isRevealed) {
-          leftTab = false;
-          setReturnedFromBlur(true);
-          flashNote('You left the receiver unattended.');
-        }
+      } else if (leftTab && !isRevealed) {
+        leftTab = false;
+        setReturnedFromBlur(true);
+        flashNote('You left the receiver unattended.');
       }
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, [isRevealed, soundOn]);
+  }, [isRevealed]);
 
-  useEffect(() => {
-    const rig = audioRef.current;
-    if (!rig || !soundOn) return;
-    const now = rig.ctx.currentTime;
-    const staticLevel = Math.max(0.002, (1 - strength) * 0.025);
-    const carrierLevel = isAt404 ? 0.007 : strength >= 0.6 ? 0.006 : 0.002;
-    const carrierHz = isAt404 ? 146.83 : isSignalLocked ? 196 : 174;
-    rig.staticGain.gain.setTargetAtTime(staticLevel, now, 0.05);
-    rig.carrierGain.gain.setTargetAtTime(carrierLevel, now, 0.08);
-    rig.carrierOsc.frequency.setTargetAtTime(carrierHz, now, 0.08);
-  }, [soundOn, strength, isAt404, isSignalLocked]);
-
-  useEffect(() => {
-    return () => {
-      const rig = audioRef.current;
-      if (!rig) return;
-      audioRef.current = null;
-      const now = rig.ctx.currentTime;
-      rig.masterGain.gain.cancelScheduledValues(now);
-      rig.masterGain.gain.setValueAtTime(rig.masterGain.gain.value, now);
-      rig.masterGain.gain.linearRampToValueAtTime(0, now + 0.2);
-      window.setTimeout(() => {
-        void rig.ctx.close();
-      }, 210);
-    };
-  }, []);
-
+  // Warn quietly if the visitor lingers on 40.4 MHz or sweeps straight past the target.
   useEffect(() => {
     const prev = prevStrengthRef.current;
     if (prev >= 0.85 && strength < 0.65 && !isRevealed) {
@@ -651,94 +473,22 @@ export default function InteractiveElements() {
 
   useEffect(() => {
     const prev = prevStateRef.current;
-    const rig = soundOn ? audioRef.current : null;
-
     if (isUnlocked && !prev.clear) {
       setAnnouncement('Signal clear. A way home has appeared. It was waiting.');
-      if (rig) {
-        playCueTone(rig, 293.66, 0.36, 0.013, 0);
-        playCueTone(rig, 220, 0.52, 0.012, 0.16);
-      }
     } else if (isSignalLocked && !prev.locked && !isUnlocked) {
       setAnnouncement('Signal locked. Something noticed.');
-      if (rig) playCueTone(rig, 330, 0.18, 0.011);
     } else if (hasSecret && !prev.secret) {
       setAnnouncement('A hidden transmission is playing on this frequency.');
-      if (rig) playCueTone(rig, 146.83, 0.45, 0.012);
     } else if (isStuck && !prev.stuck) {
       setAnnouncement('A small watcher points toward the tuning dial and the way home.');
     }
-
     prevStateRef.current = {
       locked: isSignalLocked,
       clear: isUnlocked,
       secret: hasSecret,
       stuck: isStuck,
     };
-  }, [isSignalLocked, isUnlocked, hasSecret, isStuck, soundOn]);
-
-  const handleToggleSound = () => {
-    const win = window as WindowWithWebkitAudio;
-    const AudioCtor = win.AudioContext ?? win.webkitAudioContext;
-    if (!AudioCtor) return;
-
-    if (soundOn && audioRef.current) {
-      const { ctx, masterGain } = audioRef.current;
-      const now = ctx.currentTime;
-      masterGain.gain.cancelScheduledValues(now);
-      masterGain.gain.setValueAtTime(masterGain.gain.value, now);
-      masterGain.gain.linearRampToValueAtTime(0, now + 0.2);
-      setSoundOn(false);
-      return;
-    }
-
-    if (!audioRef.current) {
-      const ctx = new AudioCtor();
-      const masterGain = ctx.createGain();
-      masterGain.gain.value = 0;
-      masterGain.connect(ctx.destination);
-
-      const buffer = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
-      const channel = buffer.getChannelData(0);
-      for (let i = 0; i < channel.length; i += 1) {
-        channel[i] = Math.random() * 2 - 1;
-      }
-      const noise = ctx.createBufferSource();
-      noise.buffer = buffer;
-      noise.loop = true;
-
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'bandpass';
-      filter.frequency.value = 1050;
-      filter.Q.value = 0.9;
-
-      const staticGain = ctx.createGain();
-      staticGain.gain.value = Math.max(0.002, (1 - strength) * 0.025);
-      noise.connect(filter);
-      filter.connect(staticGain);
-      staticGain.connect(masterGain);
-      noise.start();
-
-      const carrierOsc = ctx.createOscillator();
-      carrierOsc.type = 'sine';
-      carrierOsc.frequency.value = 174;
-      const carrierGain = ctx.createGain();
-      carrierGain.gain.value = 0.002;
-      carrierOsc.connect(carrierGain);
-      carrierGain.connect(masterGain);
-      carrierOsc.start();
-
-      audioRef.current = { ctx, masterGain, staticGain, carrierGain, carrierOsc };
-    }
-
-    const rig = audioRef.current;
-    if (rig.ctx.state === 'suspended') void rig.ctx.resume();
-    const now = rig.ctx.currentTime;
-    rig.masterGain.gain.cancelScheduledValues(now);
-    rig.masterGain.gain.setValueAtTime(rig.masterGain.gain.value, now);
-    rig.masterGain.gain.linearRampToValueAtTime(1, now + 0.2);
-    setSoundOn(true);
-  };
+  }, [isSignalLocked, isUnlocked, hasSecret, isStuck]);
 
   const handleReset = () => {
     setFreq(initialFreq);
@@ -767,61 +517,34 @@ export default function InteractiveElements() {
 
   return (
     <section ref={stationRef} className="station" aria-labelledby="station-title">
+      {/* Peeking cabinet watchers (always watching, duck away when cursor approaches) */}
       {mounted && (
         <div className="watchers-layer" aria-hidden="true">
           <span ref={(el) => { peekRefs.current[0] = el; }} className="watcher-anchor watcher-anchor--tr">
-            <TinyWatcher
-              className="watcher watcher--peek watcher--movable"
-              shy={shyIndex === 0 && dragIndex !== 0}
-              walking={!reducedMotion}
-              facing={facingDirs[0]}
-              dragging={dragIndex === 0}
-              alert={dragIndex === 0}
-              onGrabDown={handleGrabWatcher(0)}
-            />
+            <TinyWatcher className="watcher watcher--peek" shy={shyIndex === 0} />
           </span>
           <span ref={(el) => { peekRefs.current[1] = el; }} className="watcher-anchor watcher-anchor--bl">
-            <TinyWatcher
-              className="watcher watcher--peek watcher--movable"
-              shy={shyIndex === 1 && dragIndex !== 1}
-              walking={!reducedMotion}
-              facing={facingDirs[1]}
-              dragging={dragIndex === 1}
-              alert={dragIndex === 1}
-              onGrabDown={handleGrabWatcher(1)}
-            />
+            <TinyWatcher className="watcher watcher--peek" shy={shyIndex === 1} />
           </span>
           {returnedFromBlur && (
             <span ref={(el) => { peekRefs.current[2] = el; }} className="watcher-anchor watcher-anchor--tl">
-              <TinyWatcher
-                className="watcher watcher--peek watcher--movable"
-                alert
-                shy={shyIndex === 2 && dragIndex !== 2}
-                walking={!reducedMotion}
-                facing={facingDirs[2]}
-                dragging={dragIndex === 2}
-                onGrabDown={handleGrabWatcher(2)}
-              />
+              <TinyWatcher className="watcher watcher--peek" alert shy={shyIndex === 2} />
             </span>
           )}
         </div>
       )}
 
+      {/* Subtle lagging cursor afterimage on fine-pointer non-reduced-motion devices */}
       {mounted && !reducedMotion && <span ref={echoRef} className="cursor-echo" aria-hidden="true" />}
 
+      {/* Fixed navigation helper beside the home escape link when stuck for 15 seconds */}
       {mounted && isStuck && !isRevealed && navGuidePos && (
         <div
           className="watcher-nav-guide"
           style={{ left: `${navGuidePos.x}px`, top: `${navGuidePos.y}px` }}
           aria-hidden="true"
         >
-          <TinyWatcher
-            className="watcher watcher--guide"
-            pointing="left"
-            walking={!reducedMotion}
-            alert
-            label="this way out"
-          />
+          <TinyWatcher className="watcher watcher--guide" pointing="left" alert label="this way out" />
         </div>
       )}
 
@@ -865,7 +588,6 @@ export default function InteractiveElements() {
               <TinyWatcher
                 className="watcher watcher--inline"
                 pointing={freq > targetFreq ? 'left' : 'right'}
-                walking={!reducedMotion}
                 alert
                 label={dialHelperText}
               />
@@ -877,7 +599,9 @@ export default function InteractiveElements() {
                 <span key={mhz} className="station-tick" />
               ))}
             </div>
-            <span className={isAt404 ? 'station-worn station-worn--active' : 'station-worn'} />
+            <span
+              className={isAt404 ? 'station-worn station-worn--active' : 'station-worn'}
+            />
             <span className="station-needle" />
             <input
               id="freq-dial"
@@ -901,9 +625,6 @@ export default function InteractiveElements() {
               }}
               onChange={(e) => {
                 const snapped = Math.round(Number(e.target.value) * 10) / 10;
-                if (soundOn && audioRef.current && Math.round(snapped * 10) % 10 === 0) {
-                  playCueTone(audioRef.current, 120, 0.025, 0.008);
-                }
                 setFreq(snapped);
               }}
               aria-label="Tuning frequency"
@@ -921,7 +642,6 @@ export default function InteractiveElements() {
               <TinyWatcher
                 className="watcher watcher--inline"
                 pointing={guessKey > trueKey ? 'left' : 'right'}
-                walking={!reducedMotion}
                 alert
                 label={dialHelperText}
               />
@@ -962,16 +682,6 @@ export default function InteractiveElements() {
           <button type="button" className="station-btn" onClick={handleReset}>
             Reset
           </button>
-          {hasWebAudio && (
-            <button
-              type="button"
-              className="station-btn"
-              onClick={handleToggleSound}
-              aria-pressed={soundOn}
-            >
-              {soundOn ? 'Sound: on' : 'Sound: off'}
-            </button>
-          )}
         </div>
       </div>
 
@@ -1005,6 +715,7 @@ export default function InteractiveElements() {
 
           {!isRevealed ? (
             <>
+              {/* Visual garble/partial lines are hidden from screen readers; real text sits below. */}
               <div aria-hidden="true" className="station-lines">
                 {message.lines.map((line, idx) => {
                   const groups = encodedLines[idx] ?? [];
