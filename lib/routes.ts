@@ -7,7 +7,7 @@ export type Route = {
 const HOME_ROUTE: Route = {
   path: '/',
   label: 'Station Home',
-  hint: 'Tune back to the last living frequency.',
+  hint: 'It is still lit. Go back while it still answers.',
   aliases: ['home', 'index', 'main', 'station'],
 };
 export const routes: Route[] = [HOME_ROUTE];
