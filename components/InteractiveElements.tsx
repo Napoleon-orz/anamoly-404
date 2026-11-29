@@ -25,6 +25,18 @@ const VISITS_STORAGE_KEY = 'station404:visits';
 // Typing these three digits anywhere on the page jumps the dial to a hidden channel.
 const CODE_FREQUENCIES: Record<string, number> = { '404': 40.4, '333': 33.3, '444': 44.4 };
 
+type WindowWithWebkitAudio = Window & {
+  webkitAudioContext?: typeof AudioContext;
+};
+
+type AudioRig = {
+  ctx: AudioContext;
+  masterGain: GainNode;
+  staticGain: GainNode;
+  carrierGain: GainNode;
+  carrierOsc: OscillatorNode;
+};
+
 type WatcherProps = {
   className: string;
   pointing?: 'left' | 'right' | 'down';
@@ -41,33 +53,18 @@ function TinyWatcher({ className, pointing, alert = false, shy = false, label }:
       data-alert={alert ? 'true' : 'false'}
       aria-hidden="true"
     >
-      <svg
-        className="watcher-svg"
-        width="20"
-        height="22"
-        viewBox="0 0 20 22"
-        fill="none"
-      >
-        {/* Two thin antenna feelers */}
-        <path
-          d="M7 6L5 2M13 6L15 2"
-          stroke="currentColor"
-          strokeWidth="1.2"
-          strokeLinecap="round"
-        />
-        {/* Crooked crouched head/body silhouette */}
+      <svg className="watcher-svg" width="20" height="22" viewBox="0 0 20 22" fill="none">
+        <path d="M7 6L5 2M13 6L15 2" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
         <path
           d="M4 21C4 14 5 7 10 7C15 7 16 14 16 21Z"
           fill="var(--cabinet)"
           stroke="currentColor"
           strokeWidth="1.2"
         />
-        {/* Pinprick eyes that track the pointer via CSS vars */}
         <g className="watcher-eyes">
           <circle cx="8" cy="12" r="1.2" className="watcher-eye" />
           <circle cx="12" cy="12" r="1.2" className="watcher-eye" />
         </g>
-        {/* Thin pointing limb when guiding a stuck visitor */}
         {pointing === 'left' && (
           <path d="M5 15L1 15M2.5 13.5L1 15L2.5 16.5" stroke="currentColor" strokeWidth="1.2" />
         )}
@@ -89,7 +86,6 @@ function garbleLine(text: string, seed: number, ghost?: string): string {
     .map((ch, i) =>
       ch === ' ' ? ' ' : (GARBLE_GLYPHS[hashString(`${seed}:w:${i}`) % GARBLE_GLYPHS.length] ?? '#'),
     );
-  // A real word surfaces through the static for a moment, then sinks back.
   if (ghost && ghost.length <= text.length) {
     const start = hashString(`${seed}:o`) % (text.length - ghost.length + 1);
     for (let i = 0; i < ghost.length; i += 1) {
@@ -115,6 +111,21 @@ function staggerLine(text: string, seed: number, progress: number): string {
   return out;
 }
 
+function playCueTone(rig: AudioRig, hz: number, durationSec: number, peakGain: number, delaySec = 0) {
+  const start = rig.ctx.currentTime + delaySec;
+  const osc = rig.ctx.createOscillator();
+  const env = rig.ctx.createGain();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(hz, start);
+  env.gain.setValueAtTime(0.0001, start);
+  env.gain.linearRampToValueAtTime(peakGain, start + 0.012);
+  env.gain.exponentialRampToValueAtTime(0.0001, start + durationSec);
+  osc.connect(env);
+  env.connect(rig.masterGain);
+  osc.start(start);
+  osc.stop(start + durationSec + 0.02);
+}
+
 export default function InteractiveElements() {
   const pathname = useRequestedPath();
   const targetFreq = useMemo(() => pathToFrequency(pathname), [pathname]);
@@ -135,6 +146,8 @@ export default function InteractiveElements() {
   const [returnedFromBlur, setReturnedFromBlur] = useState<boolean>(false);
   const [operatorNote, setOperatorNote] = useState<string>('');
   const [navGuidePos, setNavGuidePos] = useState<{ x: number; y: number } | null>(null);
+  const [soundOn, setSoundOn] = useState<boolean>(false);
+  const [hasWebAudio, setHasWebAudio] = useState<boolean>(true);
   const [announcement, setAnnouncement] = useState<string>('');
 
   const stationRef = useRef<HTMLElement | null>(null);
@@ -147,11 +160,12 @@ export default function InteractiveElements() {
   const prevStrengthRef = useRef<number>(0);
   const stuckTimerRef = useRef<number | null>(null);
   const noteTimerRef = useRef<number | null>(null);
+  const audioRef = useRef<AudioRig | null>(null);
   const prevStateRef = useRef({ locked: false, clear: false, secret: false, stuck: false });
 
   const strength = signalStrength(freq, targetFreq);
   const isSignalStrong = strength >= 0.85;
-  const isSignalLocked = strength >= 1; // exactly within 0.1 MHz of the target
+  const isSignalLocked = strength >= 1;
   const isAt404 = Math.round(freq * 10) === 404;
   const secretText = secretForFrequency(freq);
   const hasSecret = secretText !== null;
@@ -184,6 +198,8 @@ export default function InteractiveElements() {
   useEffect(() => {
     setMounted(true);
     setHour(new Date().getHours());
+    const win = window as WindowWithWebkitAudio;
+    setHasWebAudio(Boolean(win.AudioContext || win.webkitAudioContext));
     try {
       const raw = window.localStorage.getItem(VISITS_STORAGE_KEY);
       const parsed = raw ? Number.parseInt(raw, 10) : 0;
@@ -213,7 +229,6 @@ export default function InteractiveElements() {
     return () => mq.removeEventListener('change', syncMotion);
   }, []);
 
-  // 15-second stuck timer: resets on meaningful interaction; stops once revealed.
   useEffect(() => {
     if (!mounted || isRevealed) {
       setIsStuck(false);
@@ -235,7 +250,6 @@ export default function InteractiveElements() {
     };
   }, [mounted, isRevealed]);
 
-  // Position the navigation helper beside .nav-home (or the skip button) when stuck for 15 s.
   useEffect(() => {
     if (!isStuck || isRevealed) {
       setNavGuidePos(null);
@@ -267,7 +281,6 @@ export default function InteractiveElements() {
     };
   }, [isStuck, isRevealed]);
 
-  // Eye tracking, shy ducking when pointer nears a peeking watcher, and lagging cursor echo.
   useEffect(() => {
     if (!mounted || reducedMotion) return;
     const finePointer = window.matchMedia('(pointer: fine)').matches;
@@ -309,7 +322,6 @@ export default function InteractiveElements() {
     const tick = (now: number) => {
       if (!document.hidden && echoRef.current) {
         const idleMs = now - lastMove;
-        // Normal trail feels slightly delayed; when your hand goes still, it quietly closes the gap.
         const ease = idleMs > 2800 ? 0.03 : 0.1;
         echoX += (targetX - echoX) * ease;
         echoY += (targetY - echoY) * ease;
@@ -326,23 +338,60 @@ export default function InteractiveElements() {
     };
   }, [mounted, reducedMotion]);
 
-  // Detect tab switching: something shifted while the visitor looked away.
+  // Tab-blur awareness + softly pause/resume Web Audio when the tab is hidden.
   useEffect(() => {
     let leftTab = false;
     const onVisibility = () => {
+      const rig = audioRef.current;
       if (document.hidden) {
         leftTab = true;
-      } else if (leftTab && !isRevealed) {
-        leftTab = false;
-        setReturnedFromBlur(true);
-        flashNote('You left the receiver unattended.');
+        if (rig && soundOn) {
+          rig.masterGain.gain.setTargetAtTime(0, rig.ctx.currentTime, 0.05);
+        }
+      } else {
+        if (rig && soundOn) {
+          rig.masterGain.gain.setTargetAtTime(1, rig.ctx.currentTime, 0.08);
+        }
+        if (leftTab && !isRevealed) {
+          leftTab = false;
+          setReturnedFromBlur(true);
+          flashNote('You left the receiver unattended.');
+        }
       }
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, [isRevealed]);
+  }, [isRevealed, soundOn]);
 
-  // Warn quietly if the visitor lingers on 40.4 MHz or sweeps straight past the target.
+  // Modulate static hiss and faint carrier hum smoothly with tuning.
+  useEffect(() => {
+    const rig = audioRef.current;
+    if (!rig || !soundOn) return;
+    const now = rig.ctx.currentTime;
+    const staticLevel = Math.max(0.002, (1 - strength) * 0.025);
+    const carrierLevel = isAt404 ? 0.007 : strength >= 0.6 ? 0.006 : 0.002;
+    const carrierHz = isAt404 ? 146.83 : isSignalLocked ? 196 : 174;
+    rig.staticGain.gain.setTargetAtTime(staticLevel, now, 0.05);
+    rig.carrierGain.gain.setTargetAtTime(carrierLevel, now, 0.08);
+    rig.carrierOsc.frequency.setTargetAtTime(carrierHz, now, 0.08);
+  }, [soundOn, strength, isAt404, isSignalLocked]);
+
+  // Fade out over 200 ms and close AudioContext cleanly on unmount.
+  useEffect(() => {
+    return () => {
+      const rig = audioRef.current;
+      if (!rig) return;
+      audioRef.current = null;
+      const now = rig.ctx.currentTime;
+      rig.masterGain.gain.cancelScheduledValues(now);
+      rig.masterGain.gain.setValueAtTime(rig.masterGain.gain.value, now);
+      rig.masterGain.gain.linearRampToValueAtTime(0, now + 0.2);
+      window.setTimeout(() => {
+        void rig.ctx.close();
+      }, 210);
+    };
+  }, []);
+
   useEffect(() => {
     const prev = prevStrengthRef.current;
     if (prev >= 0.85 && strength < 0.65 && !isRevealed) {
@@ -471,24 +520,98 @@ export default function InteractiveElements() {
     return () => window.clearInterval(timer);
   }, [isRevealed, reducedMotion]);
 
+  // Announce state transitions and play subtle cues only when sound is enabled.
   useEffect(() => {
     const prev = prevStateRef.current;
+    const rig = soundOn ? audioRef.current : null;
+
     if (isUnlocked && !prev.clear) {
       setAnnouncement('Signal clear. A way home has appeared. It was waiting.');
+      if (rig) {
+        playCueTone(rig, 293.66, 0.36, 0.013, 0);
+        playCueTone(rig, 220, 0.52, 0.012, 0.16);
+      }
     } else if (isSignalLocked && !prev.locked && !isUnlocked) {
       setAnnouncement('Signal locked. Something noticed.');
+      if (rig) playCueTone(rig, 330, 0.18, 0.011);
     } else if (hasSecret && !prev.secret) {
       setAnnouncement('A hidden transmission is playing on this frequency.');
+      if (rig) playCueTone(rig, 146.83, 0.45, 0.012);
     } else if (isStuck && !prev.stuck) {
       setAnnouncement('A small watcher points toward the tuning dial and the way home.');
     }
+
     prevStateRef.current = {
       locked: isSignalLocked,
       clear: isUnlocked,
       secret: hasSecret,
       stuck: isStuck,
     };
-  }, [isSignalLocked, isUnlocked, hasSecret, isStuck]);
+  }, [isSignalLocked, isUnlocked, hasSecret, isStuck, soundOn]);
+
+  // AudioContext is strictly created inside this click handler (never on load).
+  const handleToggleSound = () => {
+    const win = window as WindowWithWebkitAudio;
+    const AudioCtor = win.AudioContext ?? win.webkitAudioContext;
+    if (!AudioCtor) return;
+
+    if (soundOn && audioRef.current) {
+      const { ctx, masterGain } = audioRef.current;
+      const now = ctx.currentTime;
+      masterGain.gain.cancelScheduledValues(now);
+      masterGain.gain.setValueAtTime(masterGain.gain.value, now);
+      masterGain.gain.linearRampToValueAtTime(0, now + 0.2);
+      setSoundOn(false);
+      return;
+    }
+
+    if (!audioRef.current) {
+      const ctx = new AudioCtor();
+      const masterGain = ctx.createGain();
+      masterGain.gain.value = 0;
+      masterGain.connect(ctx.destination);
+
+      const buffer = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+      const channel = buffer.getChannelData(0);
+      for (let i = 0; i < channel.length; i += 1) {
+        channel[i] = Math.random() * 2 - 1;
+      }
+      const noise = ctx.createBufferSource();
+      noise.buffer = buffer;
+      noise.loop = true;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = 1050;
+      filter.Q.value = 0.9;
+
+      const staticGain = ctx.createGain();
+      staticGain.gain.value = Math.max(0.002, (1 - strength) * 0.025);
+      noise.connect(filter);
+      filter.connect(staticGain);
+      staticGain.connect(masterGain);
+      noise.start();
+
+      const carrierOsc = ctx.createOscillator();
+      carrierOsc.type = 'sine';
+      carrierOsc.frequency.value = 174;
+      const carrierGain = ctx.createGain();
+      carrierGain.gain.value = 0.002;
+      carrierOsc.connect(carrierGain);
+      carrierGain.connect(masterGain);
+      carrierOsc.start();
+
+      audioRef.current = { ctx, masterGain, staticGain, carrierGain, carrierOsc };
+    }
+
+    const rig = audioRef.current;
+    if (rig.ctx.state === 'suspended') void rig.ctx.resume();
+    const now = rig.ctx.currentTime;
+    rig.masterGain.gain.cancelScheduledValues(now);
+    rig.masterGain.gain.setValueAtTime(rig.masterGain.gain.value, now);
+    rig.masterGain.gain.linearRampToValueAtTime(1, now + 0.2);
+    setSoundOn(true);
+  };
 
   const handleReset = () => {
     setFreq(initialFreq);
@@ -517,7 +640,6 @@ export default function InteractiveElements() {
 
   return (
     <section ref={stationRef} className="station" aria-labelledby="station-title">
-      {/* Peeking cabinet watchers (always watching, duck away when cursor approaches) */}
       {mounted && (
         <div className="watchers-layer" aria-hidden="true">
           <span ref={(el) => { peekRefs.current[0] = el; }} className="watcher-anchor watcher-anchor--tr">
@@ -534,10 +656,8 @@ export default function InteractiveElements() {
         </div>
       )}
 
-      {/* Subtle lagging cursor afterimage on fine-pointer non-reduced-motion devices */}
       {mounted && !reducedMotion && <span ref={echoRef} className="cursor-echo" aria-hidden="true" />}
 
-      {/* Fixed navigation helper beside the home escape link when stuck for 15 seconds */}
       {mounted && isStuck && !isRevealed && navGuidePos && (
         <div
           className="watcher-nav-guide"
@@ -599,9 +719,7 @@ export default function InteractiveElements() {
                 <span key={mhz} className="station-tick" />
               ))}
             </div>
-            <span
-              className={isAt404 ? 'station-worn station-worn--active' : 'station-worn'}
-            />
+            <span className={isAt404 ? 'station-worn station-worn--active' : 'station-worn'} />
             <span className="station-needle" />
             <input
               id="freq-dial"
@@ -625,6 +743,9 @@ export default function InteractiveElements() {
               }}
               onChange={(e) => {
                 const snapped = Math.round(Number(e.target.value) * 10) / 10;
+                if (soundOn && audioRef.current && Math.round(snapped * 10) % 10 === 0) {
+                  playCueTone(audioRef.current, 120, 0.025, 0.008);
+                }
                 setFreq(snapped);
               }}
               aria-label="Tuning frequency"
@@ -682,6 +803,16 @@ export default function InteractiveElements() {
           <button type="button" className="station-btn" onClick={handleReset}>
             Reset
           </button>
+          {hasWebAudio && (
+            <button
+              type="button"
+              className="station-btn"
+              onClick={handleToggleSound}
+              aria-pressed={soundOn}
+            >
+              {soundOn ? 'Sound: on' : 'Sound: off'}
+            </button>
+          )}
         </div>
       </div>
 
@@ -715,7 +846,6 @@ export default function InteractiveElements() {
 
           {!isRevealed ? (
             <>
-              {/* Visual garble/partial lines are hidden from screen readers; real text sits below. */}
               <div aria-hidden="true" className="station-lines">
                 {message.lines.map((line, idx) => {
                   const groups = encodedLines[idx] ?? [];
