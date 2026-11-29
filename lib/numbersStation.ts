@@ -165,12 +165,41 @@ export function signalStrength(freq: number, targetFreq: number): number {
   return 0.5 * (1 + Math.cos(Math.PI * t));
 }
 
+const SECRET_FREQUENCIES: Record<number, string> = {
+  300: 'THE LOWEST FREQUENCY IS WHERE THEY SLEEP KEEP IT QUIET',
+  333: 'THREE LISTENERS ON THIS LINE ONE OF THEM IS YOU',
+  404: SECRET_LINE,
+  444: 'DO NOT TURN AROUND JUST KEEP TUNING',
+  500: 'THE DIAL ENDS HERE BUT THE LINE DOES NOT',
+};
+
 /**
- * Builds the visit-aware broadcast lines (strictly A-Z and spaces) plus the 40.4 MHz secret.
+ * Hidden transmissions parked on a few frequencies. Returns null on every other channel.
+ */
+export function secretForFrequency(freq: number): string | null {
+  if (!Number.isFinite(freq)) return null;
+  return SECRET_FREQUENCIES[Math.round(freq * 10)] ?? null;
+}
+
+function hourLine(hour: number | null | undefined): string {
+  if (hour === null || hour === undefined || !Number.isFinite(hour)) {
+    return 'WE KEPT THE LINE OPEN ANYWAY';
+  }
+  if (hour < 5) return 'IT IS VERY LATE YOU SHOULD NOT BE AWAKE';
+  if (hour < 12) return 'YOU ARE UP EARLY SO ARE WE';
+  if (hour < 18) return 'THE DAY IS ALMOST OVER FOR SOMEONE';
+  return 'THE LIGHTS ARE ON WHERE YOU ARE WE CAN TELL';
+}
+
+/**
+ * Builds the visit- and hour-aware broadcast lines (strictly A-Z and spaces) plus the 40.4 MHz secret.
+ * The final line is always "GO HOME": the UI turns it into the way back.
+ * `hour` is the visitor's local hour (0-23), read on-device; omit it for the server render.
  */
 export function buildMessage(
   path: string,
   visit: number,
+  hour?: number | null,
 ): { lines: string[]; secret: string } {
   const p = sanitiseForBroadcast(path);
   let firstLine: string;
@@ -178,15 +207,16 @@ export function buildMessage(
   if (visit >= 3) {
     firstLine = `YOU KEEP COMING BACK TO ${p} WHY`;
   } else if (visit === 2) {
-    firstLine = 'YOU TUNED IN BEFORE AND WE REMEMBER';
+    firstLine = 'YOU CAME BACK WE KNEW YOU WOULD';
   } else {
-    firstLine = `NO ONE ANSWERED AT ${p}`;
+    firstLine = `WE HEARD YOU ASK FOR ${p}`;
   }
 
   return {
     lines: [
       firstLine,
-      'WE KEPT THE LINE OPEN ANYWAY',
+      hourLine(hour),
+      'THERE IS NO PAGE HERE THERE IS ONLY US',
       'THE WAY BACK IS WHERE YOU STARTED',
       'GO HOME',
     ],

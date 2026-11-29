@@ -5,10 +5,10 @@ export default function Navigation() {
   const otherRoutes = routes.filter((route) => route.path !== home.path);
 
   return (
-    <nav className="nav" aria-label="Ways back from the dead air">
+    <nav className="nav" aria-label="Ways back from the dead air. They are still lit.">
       {/* Plain <a> forces a full document load so recovery works even with JS disabled. */}
       <a href={home.path} className="nav-home">
-        Return to the home signal
+        Walk back the way you came
       </a>
 
       {otherRoutes.length > 0 && (

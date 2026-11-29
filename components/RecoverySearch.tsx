@@ -1,11 +1,11 @@
 'use client';
 
 import { useMemo } from 'react';
-import { usePathname } from 'next/navigation';
+import { useRequestedPath } from '@/lib/useRequestedPath';
 import { findMatches } from '@/lib/routeMatcher';
 
 export default function RecoverySearch() {
-  const pathname = usePathname() ?? '';
+  const pathname = useRequestedPath();
   const displayPath = pathname || '/';
 
   const matches = useMemo(() => findMatches(pathname), [pathname]);
@@ -18,7 +18,7 @@ export default function RecoverySearch() {
             <span className="recovery-path-label">Lost frequency:</span>{' '}
             <code className="recovery-code">{displayPath}</code>
           </div>
-          <p className="recovery-empty">Nothing answers on this frequency.</p>
+          <p className="recovery-empty">Nothing answers on this frequency. Nothing answered last time either.</p>
         </div>
       </section>
     );
@@ -32,13 +32,13 @@ export default function RecoverySearch() {
     >
       <div className="recovery-intro">
         <h2 id="recovery-title" className="recovery-title">
-          A faint signal on another frequency
+          Something answered. It sounded like you.
         </h2>
         <div className="recovery-path">
           <span className="recovery-path-label">Lost frequency:</span>{' '}
           <code className="recovery-code">{displayPath}</code>
         </div>
-        <p className="recovery-prompt">You may have meant:</p>
+        <p className="recovery-prompt">You may have meant one of these. We will not tell anyone you got lost:</p>
       </div>
 
       <ul className="recovery-list">
@@ -58,7 +58,7 @@ export default function RecoverySearch() {
                       : 'recovery-confidence'
                   }
                 >
-                  {isStrong ? 'strong signal' : 'weak signal'}
+                  {isStrong ? 'it heard you' : 'faint'}
                 </span>
               </div>
               {route.hint && <p className="recovery-hint">{route.hint}</p>}
