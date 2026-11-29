@@ -1,5 +1,3 @@
-// components/Navigation.tsx
-
 import { getHome, routes } from '@/lib/routes';
 
 export default function Navigation() {

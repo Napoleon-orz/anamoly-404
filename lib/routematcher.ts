@@ -1,5 +1,3 @@
-// lib/routeMatcher.ts
-
 import { routes, type Route } from './routes';
 
 export type Match = {
