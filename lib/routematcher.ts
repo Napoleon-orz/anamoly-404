@@ -1,5 +1,3 @@
-// lib/routeMatcher.ts
-
 import { routes, type Route } from './routes';
 
 export type Match = {
@@ -35,7 +33,8 @@ export function levenshtein(a: string, b: string): number {
       curr[j] = Math.min(deletion, insertion, substitution);
     }
 
-        [prev, curr] = [curr, prev];
+    
+    [prev, curr] = [curr, prev];
   }
 
   return prev[shortLen] ?? shortLen;
@@ -68,6 +67,7 @@ export function toSegments(rawPath: string): string[] {
   return decoded
     .toLowerCase()
     .split('/')
+    .map((segment) => segment.trim())
     .filter((segment) => segment.length > 0);
 }
 
