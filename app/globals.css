@@ -453,36 +453,139 @@ body {
   }
 }
 
-/* ---------- Cursor-sized peeking & navigation watchers ---------- */
+/* ═══════════════════════════════════════════════════════════════════
+   CSS custom properties for watcher appearance
+   (kept on :root so they can be overridden by reduced-motion later)
+   ═══════════════════════════════════════════════════════════════════ */
+:root {
+  /* Body fill – near-black but not quite, to read against dark backgrounds */
+  --w-body: color-mix(in srgb, var(--cabinet) 94%, var(--lettering));
+  /* Edge / stroke – dim warm-white, like a shape glimpsed under dirty glass */
+  --w-edge: color-mix(in srgb, var(--lettering) 28%, var(--cabinet));
+  /* Eye glow – the phosphor green, dimmed */
+  --w-eye:  color-mix(in srgb, var(--phosphor) 55%, transparent);
+}
 
+/* ═══════════════════════════════════════════════════════════════════
+   Watcher layer – fixed over the whole viewport
+   ═══════════════════════════════════════════════════════════════════ */
 .watchers-layer {
-  position: absolute;
+  position: fixed;      /* Covers the full viewport, not just the .station box */
   inset: 0;
-  overflow: hidden;
+  overflow: visible;
   pointer-events: none;
   z-index: 4;
 }
 
+/* ═══════════════════════════════════════════════════════════════════
+   Live watcher entity
+   Each instance is a <span> absolutely positioned within .watchers-layer.
+   Its opacity and eye-opacity are driven directly by inline style from JS.
+   ═══════════════════════════════════════════════════════════════════ */
+.watcher-entity {
+  position: absolute;
+  display: block;
+  /* Width chosen to keep the tall humanoid proportional at a viewport-edge scale.
+     The SVG viewBox is 32×72, so height is 2.25× width. */
+  width: 28px;
+  height: 63px;
+  pointer-events: none;
+  /* Translate by organic drift values supplied by JS */
+  transform: translate(var(--w-drift-x, 0px), var(--w-drift-y, 0px));
+  /* No transition on transform – we control smoothness in the RAF loop */
+  will-change: opacity, transform;
+}
+
+/* Phase: materialising – body fades in slowly (opacity driven by JS, no CSS transition needed) */
+.watcher-entity--materialising {
+  /* intentionally blank – JS handles opacity animation via inline style */
+}
+
+/* Phase: watching – fully present, slight noise shimmer */
+.watcher-entity--watching {
+  animation: watcher-shimmer 8.5s ease-in-out infinite;
+}
+
+/* Phase: frozen – absolutely still, NO animation override */
+.watcher-entity--frozen {
+  animation: none;
+}
+
+/* Phase: eyes-linger – body already at opacity 0, only eye element has remaining opacity */
+.watcher-entity--eyes-linger {
+  animation: none;
+}
+
+/* Phase: gone – should be removed from DOM quickly, but just in case */
+.watcher-entity--gone {
+  display: none;
+}
+
+/* ── SVG base ── */
+.watcher-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  /* Very subtle filter: a tiny gaussian blur roughens the outline, as if seen through
+     a dirty analogue recording. At render size (~28 px) a 0.4px blur is enough. */
+  filter: blur(0.35px) brightness(0.88);
+  overflow: visible;
+}
+
+/* Each distortion variant gets a subtly different filter treatment */
+.watcher-svg--v0 { filter: blur(0.4px) brightness(0.85) contrast(1.1); }
+.watcher-svg--v1 { filter: blur(0.5px) brightness(0.80) contrast(0.95); }
+.watcher-svg--v2 { filter: blur(0.3px) brightness(0.90) contrast(1.15) saturate(0.8); }
+.watcher-svg--v3 { filter: blur(0.45px) brightness(0.82) contrast(1.05); }
+
+/* When frozen: sharpen slightly, as if the recording stuttered on a single frame */
+.watcher-svg--frozen {
+  filter: blur(0.1px) brightness(0.95) contrast(1.3) !important;
+}
+
+/* ── Eye group ──
+   The <g class="watcher-eyes"> opacity is set via inline style by JS so that
+   eyes can linger after the body is gone. We only add a glow filter here. */
+.watcher-eyes {
+  filter: drop-shadow(0 0 2px var(--w-eye));
+}
+
+/* ── Shimmer keyframe ──
+   Slight opacity oscillation to suggest imperfect analogue recording,
+   combined with a barely perceptible skew.  Never a full disappear. */
+@keyframes watcher-shimmer {
+  0%   { opacity: var(--w-shimmer-a, 1);    filter: blur(0.4px) brightness(0.85); }
+  18%  { opacity: var(--w-shimmer-b, 0.78); filter: blur(0.6px) brightness(0.80); }
+  35%  { opacity: var(--w-shimmer-a, 1);    filter: blur(0.35px) brightness(0.86); }
+  52%  { opacity: var(--w-shimmer-b, 0.82); filter: blur(0.5px) brightness(0.78); }
+  70%  { opacity: var(--w-shimmer-a, 1);    filter: blur(0.4px) brightness(0.84); }
+  85%  { opacity: var(--w-shimmer-b, 0.75); filter: blur(0.65px) brightness(0.75); }
+  100% { opacity: var(--w-shimmer-a, 1);    filter: blur(0.4px) brightness(0.85); }
+}
+
+/* Per-variant shimmer amplitudes (set as inline CSS vars if you want variation;
+   the defaults here give each variant a slightly different "signal quality"). */
+.watcher-entity--v0 { --w-shimmer-a: 0.84; --w-shimmer-b: 0.68; }
+.watcher-entity--v1 { --w-shimmer-a: 0.80; --w-shimmer-b: 0.60; }
+.watcher-entity--v2 { --w-shimmer-a: 0.88; --w-shimmer-b: 0.72; }
+.watcher-entity--v3 { --w-shimmer-a: 0.82; --w-shimmer-b: 0.65; }
+
+/* ═══════════════════════════════════════════════════════════════════
+   Legacy inline / guide watchers (kept for the stuck-helper UX)
+   ═══════════════════════════════════════════════════════════════════ */
+
+/* .watcher-anchor is no longer used for the main watchers (they are
+   positioned directly in watchers-layer) but may remain in markup. */
 .watcher-anchor {
   position: absolute;
   pointer-events: none;
 }
 
-.watcher-anchor--tr {
-  top: 0.25rem;
-  right: 0.75rem;
-}
+.watcher-anchor--tr { top: 0.25rem;  right: 0.75rem; }
+.watcher-anchor--bl { bottom: 0.2rem; left: 0.75rem; }
+.watcher-anchor--tl { top: 0.25rem;  left: 0.75rem; }
 
-.watcher-anchor--bl {
-  bottom: 0.2rem;
-  left: 0.75rem;
-}
-
-.watcher-anchor--tl {
-  top: 0.25rem;
-  left: 0.75rem;
-}
-
+/* Base .watcher is used by the guide / inline helpers only */
 .watcher {
   display: inline-flex;
   align-items: center;
@@ -491,10 +594,15 @@ body {
   pointer-events: none;
 }
 
-.watcher[data-alert="true"] {
-  color: var(--ink);
+.watcher[data-alert="true"] { color: var(--ink); }
+
+/* Guide & inline share the same small SVG and label format */
+.watcher--inline,
+.watcher--guide {
+  animation: whisper-in 600ms ease both;
 }
 
+/* Legacy peek (kept as fallback for reduced-motion or if reused) */
 .watcher--peek {
   opacity: 0.85;
   transform: translateY(4px);
@@ -508,19 +616,13 @@ body {
   transform: translateY(14px);
 }
 
+/* Original eye style – used by the legacy guide watcher SVG */
 .watcher-eye {
   fill: var(--phosphor);
   transform: translate(var(--look-x, 0px), var(--look-y, 0px));
 }
 
-.watcher[data-alert="true"] .watcher-eye {
-  fill: var(--ink);
-}
-
-.watcher--inline,
-.watcher--guide {
-  animation: whisper-in 600ms ease both;
-}
+.watcher[data-alert="true"] .watcher-eye { fill: var(--ink); }
 
 .watcher-nav-guide {
   position: fixed;
@@ -539,6 +641,9 @@ body {
   white-space: nowrap;
 }
 
+/* ═══════════════════════════════════════════════════════════════════
+   Cursor echo
+   ═══════════════════════════════════════════════════════════════════ */
 .cursor-echo {
   position: fixed;
   top: -5px;
@@ -552,25 +657,26 @@ body {
   will-change: transform;
 }
 
+/* ═══════════════════════════════════════════════════════════════════
+   Legacy keyframe kept for the guide watcher
+   ═══════════════════════════════════════════════════════════════════ */
 @keyframes watcher-peek {
-  0%,
-  18% {
-    transform: translateY(12px);
-    opacity: 0.25;
-  }
-  28%,
-  65% {
-    transform: translateY(0);
-    opacity: 0.9;
-  }
-  78%,
-  100% {
-    transform: translateY(12px);
-    opacity: 0.2;
-  }
+  0%,  18% { transform: translateY(12px); opacity: 0.25; }
+  28%, 65% { transform: translateY(0);    opacity: 0.90; }
+  78%, 100% { transform: translateY(12px); opacity: 0.20; }
 }
 
+/* ═══════════════════════════════════════════════════════════════════
+   Reduced-motion overrides
+   ═══════════════════════════════════════════════════════════════════ */
 @media (prefers-reduced-motion: reduce) {
+  /* Upgraded entities are removed entirely by JS when reducedMotion is true,
+     but add CSS safety net for any that slip through */
+  .watcher-entity {
+    display: none !important;
+  }
+
+  /* Legacy guide / inline */
   .watcher--peek,
   .watcher--inline,
   .watcher--guide {
