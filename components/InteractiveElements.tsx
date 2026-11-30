@@ -261,7 +261,7 @@ function LiveWatcher({ w, zoneStyle }: { w: WatcherState; zoneStyle: CSSProperti
       className={cls}
       style={{
         ...zoneStyle,
-        opacity: w.bodyOpacity,
+        opacity: w.opacity,
         '--w-drift-x': `${w.driftX.toFixed(1)}px`,
         '--w-drift-y': `${w.driftY.toFixed(1)}px`,
       } as CSSProperties}
@@ -796,7 +796,7 @@ export default function InteractiveElements() {
           if (phase === 'eyes-linger') {
             eyeOpacity = Math.max(0, eyeOpacity - (dt / EYES_LINGER_MS));
             if (eyeOpacity <= 0) {
-              phase = 'gone';
+              phase = 'gone' as WatcherState['phase'];
             }
           }
 
