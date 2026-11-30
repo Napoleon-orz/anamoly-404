@@ -723,7 +723,10 @@ export default function InteractiveElements() {
           const rawLY = Math.max(-1, Math.min(1, (cy - wy) / 200));
 
           // ── State machine ──
-          let { phase, opacity, eyeOpacity, lookX, lookY, targetLookX, targetLookY,
+          // Annotate explicitly: the early `return w` for 'gone' above narrows
+          // w.phase, which would otherwise stop us assigning 'gone' below.
+          let phase: WatcherState['phase'] = w.phase;
+          let { opacity, eyeOpacity, lookX, lookY, targetLookX, targetLookY,
                 lastTwitch, driftX, driftY, vanishSoon } = w;
 
           const lookSpeed = isIdle ? LOOK_SPEED_IDLE : LOOK_SPEED_ACTIVE;
@@ -796,7 +799,7 @@ export default function InteractiveElements() {
           if (phase === 'eyes-linger') {
             eyeOpacity = Math.max(0, eyeOpacity - (dt / EYES_LINGER_MS));
             if (eyeOpacity <= 0) {
-              phase = 'gone' as WatcherState['phase'];
+              phase = 'gone';
             }
           }
 
